@@ -51,6 +51,7 @@ const state = reactive<ImageState>({
 
 const outputCanvas = ref<HTMLCanvasElement | null>(null);
 const previewCanvas = ref<HTMLCanvasElement | null>(null);
+const dragUploadRef = ref<InstanceType<typeof DragUpload> | null>(null);
 
 // 拖拽上传处理
 const handleDragFile = (file: File) => {
@@ -285,20 +286,8 @@ const clearImage = () => {
                   @fileSelected="handleDragFile"
                   @error="(err) => message.error(err)"
                   v-if="!state.originalImage"
-                >
-                  <template #default>
-                    <div class="default-upload-content">
-                      <span class="material-symbols-rounded upload-icon"
-                        >photo_library</span
-                      >
-                      <h3 class="upload-title">拖拽图片到此处</h3>
-                      <p class="upload-subtitle">或者点击选择文件</p>
-                      <a-button type="primary" size="large" ghost>
-                        选择图片
-                      </a-button>
-                    </div>
-                  </template>
-                </DragUpload>
+                  ref="dragUploadRef"
+                />
 
                 <!-- 传统上传按钮（备用） -->
                 <Space v-if="state.originalImage">
