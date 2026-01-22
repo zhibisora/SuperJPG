@@ -29,9 +29,7 @@
           >
           <h3 class="upload-title">拖拽图片到此处</h3>
           <p class="upload-subtitle">或者点击选择文件</p>
-          <a-button type="primary" size="large" ghost @click.stop>
-            选择图片
-          </a-button>
+          <a-button type="primary" size="large" ghost @click.stop> 选择图片 </a-button>
         </div>
       </slot>
     </div>
