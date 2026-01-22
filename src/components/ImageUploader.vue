@@ -144,7 +144,7 @@ const resizeImage = async () => {
     if (state.outputFormat === "jpeg") {
       state.processedImageUrl = dstCanvas.toDataURL(
         "image/jpeg",
-        state.jpegQuality
+        state.jpegQuality,
       );
     } else {
       state.processedImageUrl = dstCanvas.toDataURL("image/png");
@@ -190,7 +190,7 @@ const downloadImage = () => {
       }
     },
     state.outputFormat === "jpeg" ? "image/jpeg" : "image/png",
-    state.outputFormat === "jpeg" ? state.jpegQuality : undefined
+    state.outputFormat === "jpeg" ? state.jpegQuality : undefined,
   );
 };
 
@@ -198,6 +198,89 @@ const downloadImage = () => {
 const handleScaleChange = (value: number) => {
   state.scale = value as 2 | 4;
 };
+
+// 图像对比滑块相关
+const sliderPosition = ref(50);
+const isDragging = ref(false);
+
+const handleSliderMouseDown = () => {
+  isDragging.value = true;
+};
+
+const handleSliderMouseMove = (event: MouseEvent) => {
+  if (isDragging.value) {
+    const sliderContainer = document.querySelector(
+      ".image-comparison-container",
+    ) as HTMLElement;
+    if (sliderContainer) {
+      const rect = sliderContainer.getBoundingClientRect();
+      const position = ((event.clientX - rect.left) / rect.width) * 100;
+      sliderPosition.value = Math.max(0, Math.min(100, position));
+    }
+  }
+};
+
+const handleSliderMouseUp = () => {
+  isDragging.value = false;
+};
+
+// 拖拽上传相关
+const isDraggingOver = ref(false);
+
+const handleDragOver = (event: DragEvent) => {
+  event.preventDefault();
+  isDraggingOver.value = true;
+};
+
+const handleDragLeave = (event: DragEvent) => {
+  event.preventDefault();
+  isDraggingOver.value = false;
+};
+
+const handleDrop = (event: DragEvent) => {
+  event.preventDefault();
+  isDraggingOver.value = false;
+
+  const files = event.dataTransfer?.files;
+  if (files && files.length > 0) {
+    const file = files[0];
+    if (file.type.startsWith("image/")) {
+      // 处理上传的图片
+      state.fileName = file.name;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const imageUrl = e.target?.result as string;
+        state.originalImageUrl = imageUrl;
+
+        const img = new Image();
+        img.onload = () => {
+          state.originalImage = img;
+          message.success("图片加载成功");
+        };
+        img.src = imageUrl;
+      };
+      reader.readAsDataURL(file);
+    } else {
+      message.error("请上传图片文件");
+    }
+  }
+};
+
+// 监听鼠标移动和释放事件
+onMounted(() => {
+  window.addEventListener("mousemove", handleSliderMouseMove);
+  window.addEventListener("mouseup", handleSliderMouseUp);
+
+  // 监听拖拽事件
+  const container = document.querySelector(
+    ".image-uploader-container",
+  ) as HTMLElement;
+  if (container) {
+    container.addEventListener("dragover", handleDragOver);
+    container.addEventListener("dragleave", handleDragLeave);
+    container.addEventListener("drop", handleDrop);
+  }
+});
 
 // 计算放大后文件大小估计值
 const getEstimatedSize = () => {
@@ -244,7 +327,7 @@ const clearImage = () => {
 </script>
 
 <template>
-  <div class="image-uploader-container">
+  <div class="image-uploader-container" :class="{ dragover: isDraggingOver }">
     <div class="app-header">
       <Badge color="#1890ff" :count="state.scale + 'x'" :offset="[10, 0]">
         <Title class="app-title">SuperJPG</Title>
@@ -395,15 +478,22 @@ const clearImage = () => {
                   </a-button>
                 </div>
 
-                <a-progress
-                  v-if="state.processing"
-                  :percent="state.progressPercent"
-                  status="active"
-                  :stroke-color="{
-                    from: '#108ee9',
-                    to: '#87d068',
-                  }"
-                />
+                <div v-if="state.processing" class="loading-container">
+                  <div class="loading-spinner">
+                    <span class="material-symbols-rounded loading-icon"
+                      >image_search</span
+                    >
+                  </div>
+                  <div class="loading-text">正在处理图片...</div>
+                  <div class="loading-progress">
+                    <div
+                      class="progress-bar"
+                      :style="{ width: `${state.progressPercent}%` }"
+                    >
+                      <div class="progress-glow"></div>
+                    </div>
+                  </div>
+                </div>
               </Space>
             </Space>
           </div>
@@ -412,8 +502,68 @@ const clearImage = () => {
     </Row>
 
     <Row :gutter="16" class="preview-row">
-      <Col :xs="24" :sm="24" :md="state.processedImage ? 12 : 24">
-        <Card v-if="state.originalImage" hoverable class="image-preview-card">
+      <Col :xs="24" :sm="24" :md="24">
+        <Card
+          v-if="state.originalImage && state.processedImage"
+          hoverable
+          class="image-preview-card"
+        >
+          <template #title>
+            <Space>
+              <span class="material-symbols-rounded">compare</span>
+              <span>图片对比 (拖动滑块查看细节)</span>
+            </Space>
+          </template>
+          <template #extra>
+            <Space>
+              <Badge
+                status="processing"
+                :text="`原始: ${state.originalImage.width} × ${state.originalImage.height}`"
+              />
+              <Badge
+                status="success"
+                :text="`放大: ${state.processedImage.width} × ${state.processedImage.height}`"
+              />
+            </Space>
+          </template>
+
+          <div class="image-comparison-container">
+            <div class="image-before">
+              <img
+                :src="state.originalImageUrl"
+                class="comparison-image"
+                alt="原始图片"
+              />
+            </div>
+            <div
+              class="image-after"
+              :style="{
+                clipPath: `polygon(0 0, ${sliderPosition}% 0, ${sliderPosition}% 100%, 0 100%)`,
+              }"
+            >
+              <img
+                :src="state.processedImageUrl"
+                class="comparison-image"
+                alt="处理后图片"
+              />
+            </div>
+            <div
+              class="slider"
+              :style="{ left: `${sliderPosition}%` }"
+              @mousedown="handleSliderMouseDown"
+            >
+              <div class="slider-handle">
+                <span class="material-symbols-rounded">drag_indicator</span>
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        <Card
+          v-if="state.originalImage && !state.processedImage"
+          hoverable
+          class="image-preview-card"
+        >
           <template #title>
             <Space>
               <span class="material-symbols-rounded">image</span>
@@ -440,37 +590,9 @@ const clearImage = () => {
         </Card>
       </Col>
 
-      <Col :xs="24" :sm="24" :md="12" v-if="state.processedImage">
-        <Card hoverable class="image-preview-card">
-          <template #title>
-            <Space>
-              <span class="material-symbols-rounded">hd</span>
-              <span>处理后图片 ({{ state.scale }}x)</span>
-            </Space>
-          </template>
-          <template #extra>
-            <Badge
-              status="success"
-              :text="`${state.processedImage.width} × ${state.processedImage.height}`"
-            />
-          </template>
-
-          <div class="image-container">
-            <img
-              :src="state.processedImageUrl"
-              class="preview-image"
-              alt="处理后图片"
-            />
-          </div>
-          <div style="text-align: center; margin-top: 8px">
-            <Text type="secondary">放大倍数: {{ state.scale }}x</Text>
-          </div>
-        </Card>
-      </Col>
-
       <Col :span="24" v-if="!state.originalImage">
         <a-empty
-          description="请选择一张图片开始"
+          description="请选择一张图片开始或拖拽图片到此处"
           class="empty-state"
           :image-style="{ height: '100px' }"
         >
@@ -507,9 +629,69 @@ const clearImage = () => {
   max-width: 1200px;
   margin: 0 auto;
   padding: 16px;
-  font-family: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
+  font-family:
+    "Poppins",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
   color: #333;
+  transition: all 0.3s ease;
+}
+
+.image-uploader-container.dragover {
+  background-color: #f0f5ff;
+  border: 2px dashed #1890ff;
+  border-radius: 8px;
+  box-shadow: 0 0 20px rgba(24, 144, 255, 0.2);
+}
+
+/* 卡片悬停效果 */
+.image-preview-card {
+  transition: all 0.3s ease;
+}
+
+.image-preview-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+}
+
+/* 按钮悬停效果 */
+.button-container a-button {
+  transition: all 0.3s ease;
+}
+
+.button-container a-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(24, 144, 255, 0.3);
+}
+
+/* 控制面板样式优化 */
+.control-panel {
+  transition: all 0.3s ease;
+}
+
+.control-panel:hover {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+}
+
+/* 响应式优化 */
+@media (max-width: 768px) {
+  .image-comparison-container {
+    height: 300px;
+  }
+
+  .slider-handle {
+    width: 40px;
+    height: 40px;
+  }
+
+  .slider-handle .material-symbols-rounded {
+    font-size: 16px;
+  }
 }
 
 /* 应用标题 */
@@ -611,6 +793,186 @@ const clearImage = () => {
   object-fit: contain;
 }
 
+/* 图像对比滑块样式 */
+.image-comparison-container {
+  position: relative;
+  width: 100%;
+  height: 400px;
+  overflow: hidden;
+  border-radius: 4px;
+  background-color: #fafafa;
+}
+
+.image-before,
+.image-after {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+
+.image-before {
+  z-index: 1;
+}
+
+.image-after {
+  z-index: 2;
+  background-color: rgba(255, 255, 255, 0.95);
+}
+
+.comparison-image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  transition: all 0.3s ease;
+}
+
+.slider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background-color: #1890ff;
+  cursor: ew-resize;
+  z-index: 3;
+  transform: translateX(-50%);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
+}
+
+.slider-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  background-color: #1890ff;
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: grab;
+  box-shadow: 0 0 15px rgba(24, 144, 255, 0.5);
+  transition: all 0.3s ease;
+}
+
+.slider-handle:hover {
+  background-color: #40a9ff;
+  box-shadow: 0 0 20px rgba(24, 144, 255, 0.7);
+}
+
+.slider-handle:active {
+  cursor: grabbing;
+  background-color: #096dd9;
+}
+
+.slider-handle .material-symbols-rounded {
+  color: white;
+  font-size: 20px;
+  font-weight: 500;
+}
+
+/* 加载占位符样式 */
+.loading-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 24px;
+}
+
+.loading-spinner {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: linear-gradient(45deg, #1890ff, #87d068);
+  animation: spin 1.5s linear infinite;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 0 20px rgba(24, 144, 255, 0.3);
+}
+
+@keyframes spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.loading-icon {
+  font-size: 32px;
+  color: white;
+  background-color: rgba(0, 0, 0, 0.2);
+  border-radius: 50%;
+  padding: 8px;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
+}
+
+.loading-text {
+  font-size: 1.1rem;
+  color: #666;
+  font-weight: 500;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+.loading-progress {
+  width: 100%;
+  height: 8px;
+  background-color: #f0f0f0;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.05);
+}
+
+.progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #1890ff, #87d068);
+  border-radius: 4px;
+  transition: width 0.3s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.progress-glow {
+  position: absolute;
+  top: 0;
+  left: -100px;
+  width: 100px;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.4),
+    transparent
+  );
+  animation: glow 2s linear infinite;
+}
+
+@keyframes glow {
+  0% {
+    left: -100px;
+  }
+  100% {
+    left: calc(100% + 100px);
+  }
+}
+
 /* 空状态 */
 .empty-state {
   padding: 48px 0;
@@ -631,7 +993,11 @@ const clearImage = () => {
 
 /* Material图标样式 */
 .material-symbols-rounded {
-  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+  font-variation-settings:
+    "FILL" 0,
+    "wght" 400,
+    "GRAD" 0,
+    "opsz" 24;
   vertical-align: middle;
 }
 
