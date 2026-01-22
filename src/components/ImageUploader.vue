@@ -15,6 +15,9 @@ import {
 } from "ant-design-vue";
 import type { UploadChangeParam, UploadProps } from "ant-design-vue";
 import Pica from "pica";
+import ImageCompareSlider from "./ImageCompareSlider.vue";
+import DragUpload from "./DragUpload.vue";
+import ModernLoader from "./ModernLoader.vue";
 
 const { Title, Paragraph, Text } = Typography;
 const { Option } = Select;
@@ -48,6 +51,25 @@ const state = reactive<ImageState>({
 
 const outputCanvas = ref<HTMLCanvasElement | null>(null);
 const previewCanvas = ref<HTMLCanvasElement | null>(null);
+
+// 拖拽上传处理
+const handleDragFile = (file: File) => {
+  // 读取文件并转换为图像
+  state.fileName = file.name;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const imageUrl = e.target?.result as string;
+    state.originalImageUrl = imageUrl;
+
+    const img = new Image();
+    img.onload = () => {
+      state.originalImage = img;
+      message.success("图片加载成功");
+    };
+    img.src = imageUrl;
+  };
+  reader.readAsDataURL(file);
+};
 
 // 自定义请求处理
 const customRequest = (options: any) => {
@@ -144,7 +166,7 @@ const resizeImage = async () => {
     if (state.outputFormat === "jpeg") {
       state.processedImageUrl = dstCanvas.toDataURL(
         "image/jpeg",
-        state.jpegQuality
+        state.jpegQuality,
       );
     } else {
       state.processedImageUrl = dstCanvas.toDataURL("image/png");
@@ -190,7 +212,7 @@ const downloadImage = () => {
       }
     },
     state.outputFormat === "jpeg" ? "image/jpeg" : "image/png",
-    state.outputFormat === "jpeg" ? state.jpegQuality : undefined
+    state.outputFormat === "jpeg" ? state.jpegQuality : undefined,
   );
 };
 
@@ -258,7 +280,28 @@ const clearImage = () => {
           <div class="panel-content">
             <Space direction="vertical" style="width: 100%">
               <div class="upload-section">
-                <Space>
+                <!-- 拖拽上传组件 -->
+                <DragUpload
+                  @fileSelected="handleDragFile"
+                  @error="(err) => message.error(err)"
+                  v-if="!state.originalImage"
+                >
+                  <template #default>
+                    <div class="default-upload-content">
+                      <span class="material-symbols-rounded upload-icon"
+                        >photo_library</span
+                      >
+                      <h3 class="upload-title">拖拽图片到此处</h3>
+                      <p class="upload-subtitle">或者点击选择文件</p>
+                      <a-button type="primary" size="large" ghost>
+                        选择图片
+                      </a-button>
+                    </div>
+                  </template>
+                </DragUpload>
+
+                <!-- 传统上传按钮（备用） -->
+                <Space v-if="state.originalImage">
                   <Upload
                     :show-upload-list="false"
                     accept="image/*"
@@ -276,12 +319,11 @@ const clearImage = () => {
                           >photo_library</span
                         ></template
                       >
-                      选择图片
+                      选择新图片
                     </a-button>
                   </Upload>
 
                   <a-button
-                    v-if="state.originalImage"
                     type="dashed"
                     size="large"
                     @click="clearImage"
@@ -394,16 +436,6 @@ const clearImage = () => {
                     下载图片
                   </a-button>
                 </div>
-
-                <a-progress
-                  v-if="state.processing"
-                  :percent="state.progressPercent"
-                  status="active"
-                  :stroke-color="{
-                    from: '#108ee9',
-                    to: '#87d068',
-                  }"
-                />
               </Space>
             </Space>
           </div>
@@ -411,8 +443,47 @@ const clearImage = () => {
       </Col>
     </Row>
 
-    <Row :gutter="16" class="preview-row">
-      <Col :xs="24" :sm="24" :md="state.processedImage ? 12 : 24">
+    <!-- 现代加载器 -->
+    <ModernLoader
+      :loading="state.processing"
+      :percent="state.progressPercent"
+      title="正在放大图片"
+      subtitle="使用AI算法优化图片质量，请稍候..."
+    />
+
+    <!-- 图片对比滑块 -->
+    <div
+      class="image-compare-section"
+      v-if="state.originalImage && state.processedImage"
+    >
+      <Card hoverable>
+        <template #title>
+          <Space>
+            <span class="material-symbols-rounded">compare</span>
+            <span>图片对比</span>
+          </Space>
+        </template>
+        <template #extra>
+          <Badge status="success" text="拖拽滑块对比细节差异" />
+        </template>
+
+        <ImageCompareSlider
+          :originalImageUrl="state.originalImageUrl"
+          :processedImageUrl="state.processedImageUrl"
+          :scale="state.scale"
+          originalAlt="原始图片"
+          processedAlt="处理后图片"
+        />
+      </Card>
+    </div>
+
+    <!-- 原始图片展示（未处理时） -->
+    <Row
+      :gutter="16"
+      class="preview-row"
+      v-if="state.originalImage && !state.processedImage"
+    >
+      <Col :span="24">
         <Card v-if="state.originalImage" hoverable class="image-preview-card">
           <template #title>
             <Space>
@@ -439,50 +510,20 @@ const clearImage = () => {
           </div>
         </Card>
       </Col>
-
-      <Col :xs="24" :sm="24" :md="12" v-if="state.processedImage">
-        <Card hoverable class="image-preview-card">
-          <template #title>
-            <Space>
-              <span class="material-symbols-rounded">hd</span>
-              <span>处理后图片 ({{ state.scale }}x)</span>
-            </Space>
-          </template>
-          <template #extra>
-            <Badge
-              status="success"
-              :text="`${state.processedImage.width} × ${state.processedImage.height}`"
-            />
-          </template>
-
-          <div class="image-container">
-            <img
-              :src="state.processedImageUrl"
-              class="preview-image"
-              alt="处理后图片"
-            />
-          </div>
-          <div style="text-align: center; margin-top: 8px">
-            <Text type="secondary">放大倍数: {{ state.scale }}x</Text>
-          </div>
-        </Card>
-      </Col>
-
-      <Col :span="24" v-if="!state.originalImage">
-        <a-empty
-          description="请选择一张图片开始"
-          class="empty-state"
-          :image-style="{ height: '100px' }"
-        >
-          <template #image>
-            <span class="material-symbols-rounded empty-icon"
-              >image_search</span
-            >
-          </template>
-          <Paragraph> 支持JPG、PNG等常见图片格式 </Paragraph>
-        </a-empty>
-      </Col>
     </Row>
+
+    <Col :span="24" v-if="!state.originalImage">
+      <a-empty
+        description="请选择一张图片开始"
+        class="empty-state"
+        :image-style="{ height: '100px' }"
+      >
+        <template #image>
+          <span class="material-symbols-rounded empty-icon">image_search</span>
+        </template>
+        <Paragraph> 支持JPG、PNG等常见图片格式 </Paragraph>
+      </a-empty>
+    </Col>
 
     <!-- 保留canvas元素用于处理，但不显示 -->
     <canvas ref="previewCanvas" style="display: none"></canvas>
@@ -507,8 +548,15 @@ const clearImage = () => {
   max-width: 1200px;
   margin: 0 auto;
   padding: 16px;
-  font-family: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
+  font-family:
+    "Poppins",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
   color: #333;
 }
 
@@ -631,7 +679,11 @@ const clearImage = () => {
 
 /* Material图标样式 */
 .material-symbols-rounded {
-  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+  font-variation-settings:
+    "FILL" 0,
+    "wght" 400,
+    "GRAD" 0,
+    "opsz" 24;
   vertical-align: middle;
 }
 
@@ -642,5 +694,67 @@ const clearImage = () => {
   gap: 16px;
   width: 100%;
   margin: 8px 0;
+}
+
+/* 拖拽上传样式 */
+.upload-section {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0;
+  width: 100%;
+}
+
+.default-upload-content {
+  text-align: center;
+  color: #666;
+  padding: 32px 16px;
+}
+
+.upload-icon {
+  font-size: 3rem;
+  color: #1890ff;
+  margin-bottom: 16px;
+  font-variation-settings:
+    "FILL" 0,
+    "wght" 400,
+    "GRAD" 0,
+    "opsz" 48;
+}
+
+.upload-title {
+  font-size: 1.25rem;
+  margin-bottom: 8px;
+  color: #333;
+  font-weight: 500;
+}
+
+.upload-subtitle {
+  font-size: 1rem;
+  color: #999;
+  margin-bottom: 24px;
+}
+
+/* 图片对比区域 */
+.image-compare-section {
+  margin-bottom: 24px;
+}
+
+/* 响应式设计 */
+@media (max-width: 768px) {
+  .default-upload-content {
+    padding: 24px 12px;
+  }
+
+  .upload-icon {
+    font-size: 2.5rem;
+  }
+
+  .upload-title {
+    font-size: 1.1rem;
+  }
+
+  .upload-subtitle {
+    font-size: 0.9rem;
+  }
 }
 </style>
